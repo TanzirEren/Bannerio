@@ -37,18 +37,38 @@ class MainActivity : Activity() {
         picker = null
     }
 
+    private val buffer = StringBuilder()
+
     @JavascriptInterface
-    fun save(base64: String, name: String, mime: String) {
-        val ok = runCatching {
+    fun begin() { buffer.setLength(0) }
+
+    @JavascriptInterface
+    fun chunk(part: String) { buffer.append(part) }
+
+    @JavascriptInterface
+    fun end(name: String, mime: String, share: Boolean) {
+        val result = runCatching {
+            val bytes = Base64.decode(buffer.toString(), Base64.DEFAULT)
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, mime)
                 put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Bannerio")
             }
             val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-            contentResolver.openOutputStream(uri)!!.use { it.write(Base64.decode(base64, Base64.DEFAULT)) }
-        }.isSuccess
-        runOnUiThread { Toast.makeText(this, if (ok) "Saved to Pictures/Bannerio" else "Save failed", Toast.LENGTH_SHORT).show() }
+            contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+            uri
+        }
+        buffer.setLength(0)
+        runOnUiThread {
+            val message = result.fold({ "Saved to Pictures/Bannerio" }, { "Save failed: ${it.message}" })
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            val uri = result.getOrNull()
+            if (share && uri != null) {
+                val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startActivity(Intent.createChooser(send, "Share banner"))
+            }
+        }
     }
 
     @Deprecated("Deprecated in Java")
